@@ -8,14 +8,16 @@
 void Scene::Draw2D()
 {
 	//æ‚É‘‚¢‚½‚à‚Ì‚©‚ç•`‰æ‚³‚ê‚é
-	
+
 	//”wŒi‚Ì•`‰æ(1–‡–Új
 	SHADER.m_spriteShader.SetMatrix(backMat1);
-	SHADER.m_spriteShader.DrawTex(&backTex,Math::Rectangle{0,0,1280,720},1.0f);
+	SHADER.m_spriteShader.DrawTex(&backTex,Math::Rectangle{0,0,1920,1080},1.0f);
 
 	//”wŒii‚Q–‡–Új
 	SHADER.m_spriteShader.SetMatrix(backMat2);
-	SHADER.m_spriteShader.DrawTex(&backTex, Math::Rectangle{ 0,0,1280,720 }, 1.0f);
+	SHADER.m_spriteShader.DrawTex(&backTex, Math::Rectangle{ 0,0,1920,1080 }, 1.0f);
+
+	
 
 	//©‹@‚Ì•`‰æ
 	if (playerFlg == 1)
@@ -25,6 +27,33 @@ void Scene::Draw2D()
 		//‡A•`‰æI
 		SHADER.m_spriteShader.DrawTex(&charaTex, Math::Rectangle{(int)playerAnimCnt *  64, 0, 64, 64 }, 1.0f);
 	}
+
+	//ƒQ[ƒ€ƒXƒ^[ƒg‚Ì•\¦
+	if (score == 0)
+	{
+		SHADER.m_spriteShader.SetMatrix(startMat);
+		SHADER.m_spriteShader.DrawTex(&startTex, Math::Rectangle{ 0,0,789,118 }, 1.0f);
+	}
+
+	//ƒQ[ƒ€ƒNƒŠƒA‚Ì•\¦
+	if (score >= 10000)
+	{
+		for (int e = 0; e < enemyNum; e++)
+		{
+			enemyFlg[e] = 0;
+			bossFlg = 0;
+			SHADER.m_spriteShader.SetMatrix(clearMat);
+			SHADER.m_spriteShader.DrawTex(&clearTex, Math::Rectangle{ 0,0,473,74 }, 1.0f);
+		}
+	}
+
+	//ƒQ[ƒ€ƒI[ƒo[‚Ì•\¦
+	if (playerFlg == 0)
+	{
+		SHADER.m_spriteShader.SetMatrix(overMat);
+		SHADER.m_spriteShader.DrawTex(&overTex, Math::Rectangle{ 0,0,665,  157 }, 1.0f);
+	}
+
 	//“G
 	for (int e = 0; e < enemyNum; e++)
 	{
@@ -54,6 +83,7 @@ void Scene::Draw2D()
 			SHADER.m_spriteShader.DrawTex(&expTex, Math::Rectangle{ (int)expAnimCnt[ex] * 64,0,64,64 }, 1.0f);
 		}
 	}
+	
 
 	//ƒ{ƒX
 	if (bossFlg == 1)
@@ -72,10 +102,29 @@ void Scene::Draw2D()
 	//‡Btext‚Ì’†g‚ğ•`‰æ
 	SHADER.m_spriteShader.DrawString(-640, 360, text, Math::Vector4(1, 1, 0, 1));
 
-	//ƒQ[ƒ€ƒI[ƒo[‚Ì•\¦
-	if (playerFlg == 0)
+	for (int e = 0; e < enemyNum; e++)
 	{
-		SHADER.m_spriteShader.DrawString(0, 0, "GAME OVER", Math::Vector4(1, 0, 0, 1));
+		if (enemyFlg[e] == 1)//“G‚ª¶‚«‚Ä‚¢‚½‚ç
+		{
+			if (playerFlg == 1);
+			{
+				//©‹@‚Æ‚Ì“–‚½‚è”»’è
+				float a = enemyX[e] - playerX;    //’ê•Ó(XÀ•W‚Ì·‚Å‹‚ß‚é)
+				float b = enemyY[e] - playerY;    //‚‚³(YÀ•W‚Ì·‚Å‹‚ß‚é)
+				float c = sqrt(a * a + b * b);    //Î•Ó(sqrt ¨ ƒ‹[ƒg)
+
+				if (c < 64)                       //©‹@‚Æ“G‚ª“–‚½‚Á‚Ä‚¢‚½‚ç(”¼Œa+”¼Œa)
+				{
+
+					playerHP -= 1;
+					
+					SHADER.m_spriteShader.DrawString(enemyX[e], enemyY[e], "‚´‚Ü‚Ÿ", Math::Vector4(1, 1, 0, 1));
+
+					//”š”­”­¶
+					Explosion(playerX, playerY);
+				}
+			}
+		}
 	}
 }
 
@@ -93,7 +142,6 @@ void Scene::Update()
 		{
 			playerX -= 15;
 		}
-
 
 		if (GetAsyncKeyState(VK_UP) & 0x8000 && playerY < 328)
 		{
@@ -145,10 +193,12 @@ void Scene::Update()
 		if (enemyFlg[e] == 1)//“G‚ª¶‚«‚Ä‚¢‚½‚ç
 		{
 			enemyY[e] -= 3;
-			//‰º’[‚É“’B‚µ‚½‚çã‚©‚çÄoŒ»
+			//enemyY[e] = rand() % 360 + 360;
+			////‰º’[‚É“’B‚µ‚½‚çã‚©‚çÄoŒ»
 			if (enemyY[e] < -360 - 64)
 			{
-				enemyY[e] = 360 + 32;
+				//enemyX[e] = 360 + 360;
+				enemyY[e] = rand() % 360 + 360;
 			}
 
 			if (playerFlg == 1);
@@ -156,13 +206,12 @@ void Scene::Update()
 				//©‹@‚Æ‚Ì“–‚½‚è”»’è
 				float a = enemyX[e] - playerX;    //’ê•Ó(XÀ•W‚Ì·‚Å‹‚ß‚é)
 				float b = enemyY[e] - playerY;    //‚‚³(YÀ•W‚Ì·‚Å‹‚ß‚é)
-				float c = sqrt(a * a + b * b); //Î•Ó(sqrt ¨ ƒ‹[ƒg)
+				float c = sqrt(a * a + b * b);    //Î•Ó(sqrt ¨ ƒ‹[ƒg)
 
-				if (c < 64)    //©‹@‚Æ“G‚ª“–‚½‚Á‚Ä‚¢‚½‚ç(”¼Œa+”¼Œa)
+				if (c < 64)                       //©‹@‚Æ“G‚ª“–‚½‚Á‚Ä‚¢‚½‚ç(”¼Œa+”¼Œa)
 				{
-					enemyFlg[e] = 0;//“G‚ğ“|‚·
-
-					playerFlg = 0;//©‹@€–S
+					
+					playerHP -= 1;
 
 					//”š”­”­¶
 					Explosion(playerX, playerY);
@@ -171,21 +220,34 @@ void Scene::Update()
 		}
 	}
 
-	//“G‚ğ2%‚ÌŠm—¦‚Å•œŠˆ‚³‚¹‚é
-	if (rand() % 100 + 1 <= 2)//‚P`‚P‚O‚O‚Ì‚¤‚¿‚P‚©‚Q
-	{
-		for (int e = 0; e < enemyNum; e++)
-		{
-			if (enemyFlg[e] == 0)
-			{
-				enemyFlg[e] == 1;
-				enemyX[e] = rand() % (1280 + 1 - 64) - (640 - 32);
-				enemyY[e] = 360 + 32;
-				//ˆê‘Ì‚¾‚¯•œŠˆ
-				break;
-			}
-		}
-	}
+	////“G‚ğ2%‚ÌŠm—¦‚Å•œŠˆ‚³‚¹‚é
+	//if (rand() % 100 + 1 <=)//‚P`‚P‚O‚O‚Ì‚¤‚¿‚P‚©‚Q
+	//{
+	//	for (int e = 0; e < enemyNum; e++)
+	//	{
+	//		if (enemyFlg[e] == 0)
+	//		{
+	//			enemyFlg[e] == 1;
+	//			enemyX[e] = rand() % (1280 + 1 - 64) - (640 - 32);
+	//			//enemyY[e] = 360 + 32;
+	//			enemyY[e] = rand() % 360 + 32;
+	//			//ˆê‘Ì‚¾‚¯•œŠˆ
+	//			break;
+	//		}
+	//	}
+	//}
+
+	//“G‚ğ•œŠˆ‚³‚¹‚é
+	//for (int e = 0; e < enemyNum; e++)
+	//{
+	//	if (enemyFlg[e] == 0)
+	//	{
+	//		enemyFlg[e] == 1;
+	//		enemyX[e] = rand() % (1280 + 1 - 64) - (640 - 32);
+	//		//enemyY[e] = 360 + 32;
+	//		enemyY[e] = rand() % 360 + 32;
+	//	}
+	//}
 
 
 	//’e”­ËŒã‚Ìˆ—
@@ -221,6 +283,9 @@ void Scene::Update()
 						//”š”­”­¶I
 						Explosion(enemyX[e], enemyY[e]);   //”­¶‚³‚¹‚éÀ•W‚ğˆø”‚Å“n‚·
 
+						enemyFlg[e] = 1;
+						enemyX[e] = rand() % (1280 + 1 - 64) - (640 - 32);
+						enemyY[e] = rand() % 360 + 32;
 
 						break;
 					}
@@ -234,17 +299,19 @@ void Scene::Update()
 				float a = bossX - bulletX[bu];
 				float b = bossY - bulletY[bu];
 				float c = sqrt(a * a + b * b);
-				if (c < 8 + bossRadius)
+				if (c <  + bossRadius)
 				{
 					bossHP -= 1;
 
 					Explosion(bulletX[bu], bulletY[bu]);
 
 					bulletFlg[bu] = 0;
+					
 				}
 			}
+
 		}
-	}
+	}  
 
 	//”­Ë‘Ò‹@ŠÔ
 	shotWait--;
@@ -296,18 +363,19 @@ void Scene::Update()
 	}
 
 	//ƒ{ƒX
-	if (score >= 500&&bossHP>0)
+	if (score >= 5000&&bossHP>0)
 	{
 		bossFlg = 1;    //oŒ»II
 	}
 
 	if (bossFlg == 1)
 	{
-		bossY -= 2;
+		bossY -= 5;
 
-		if (bossY < 0)
+		if (bossY < -360 - 64)
 		{
-			bossY = 0;
+			bossX = rand() % 640;
+			bossY =  rand()%360 + 64;
 		}
 
 		//‰ñ“]‚³‚¹‚é
@@ -332,6 +400,28 @@ void Scene::Update()
 
 		}
 	}
+
+	//ƒvƒŒƒCƒ„[‚ÌHPŠÇ—
+	if (playerHP == 0)
+	{
+		playerFlg = 0;  
+	}
+	//ƒ{ƒX‚Æ©‹@‚Ì“–‚½‚è”»’è
+	if (bossFlg == 1)
+	{
+		//‹——£”»’è
+		float a = bossX - playerX;
+		float b = bossY - playerY;
+		float c = sqrt(a * a + b * b);
+		if (c < 114)
+		{
+
+			playerFlg = 0;
+
+			Explosion(playerX, playerY);
+			
+		}
+	}
 	//”š”­
 	for (int ex = 0; ex < expNum; ex++)
 	{
@@ -345,13 +435,23 @@ void Scene::Update()
 	Math::Matrix scale= Math::Matrix::CreateScale(bossSize, bossSize, 0);  //Šgk
 
 	Math::Matrix roteto= Math::Matrix::CreateRotationZ(DirectX::XMConvertToRadians(bossAngle)); //‰ñ“]
-
+	
 	bossMat = scale * roteto * trans;  //Šgk–‰ñ“]–ˆÚ“®
 
 
 
-
 	/*bossMat = scale * trans;      */   //Šgk@*@ˆÚ“®@‚Ì‡”ÔI
+
+	//ƒQ[ƒ€ƒNƒŠƒA‚Ìˆ—
+	for (int e = 0; e < enemyNum; e++)
+	{
+		if (score >= 10000)
+		{
+			enemyFlg[e] = 0;
+			bossFlg = 0;
+
+		}
+	}
 }
 
 //«Å‰‚Ì‚PƒtƒŒ[ƒ€–Ú‚Ì‚İÀs‚³‚ê‚é
@@ -365,15 +465,22 @@ void Scene::Init()
 	enemyTex.Load("Texture/enemy.png");
 	bulletTex.Load("Texture/bullet.png");
 	expTex.Load("Texture/explosion.png");
+	clearTex.Load("Texture/clear.png");
+	startTex.Load("Texture/start.png");
+	overTex.Load("Texture/over.png");
+	enterTex.Load("Texture/enter.png");
+
 	//©‹@‚Ì‰Šú‰»ˆ—
 	playerX = 0;
 	playerY = -200;
 	playerFlg = 1;
 	playerAnimCnt = 0;
+	playerHP = 30;
+    
 
 	for (int e = 0; e < enemyNum; e++)
 	{
-		enemyX[e] = rand()% (1280 + 1     - 64) - (640 - 32);//-640`640
+		enemyX[e] = rand()% (1280 + 1 - 64) - (640 - 32);//-640`640
 		enemyY[e] = 360 + 32;
 		enemyFlg[e] = 1;
 	}
@@ -418,6 +525,10 @@ void Scene::Release()
 	enemyTex.Release();
 	bulletTex.Release();
 	expTex.Release();
+	clearTex.Release();
+	startTex.Release();
+	overTex.Release();
+	enterTex.Release();
 }
 
 void Scene::ImGuiUpdate()
@@ -449,7 +560,7 @@ void Scene::Reset()
 		{
 			enemyFlg[e] = 1;
 			enemyX[e] = rand() % (1280 + 1 - 64) - (640 - 32);
-			enemyY[e] = 360 + 32;
+			enemyY[e] = rand() % 360 + 32;
 		}
 	}
 }

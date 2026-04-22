@@ -1,0 +1,1314 @@
+var DEBUG = 0;
+
+var DB_LOCAL = "PixNote_Local";
+var DB_CLOUD = "PixNote_Cloud";
+
+var PRIVATE_LOCAL_NEW_ID = 999999999998;
+var PRIVATE_CLOUD_NEW_ID = 999999999999;
+
+//var MAX_LOCAL_NUM = 512;
+//var MAX_CLOUD_NUM = 128;
+
+var MAX_LOCAL_NOTE_NUM = 1;
+var MAX_CLOUD_NOTE_NUM = 1;
+
+var MAX_LOCAL_NUM = 50;
+var MAX_CLOUD_NUM = 50;
+
+var VIEW_LOCAL = 10;
+var VIEW_CLOUD = 20;
+
+var MOTION_DURATION = 0.2;
+
+let url = new URL(window.location.href);
+var isDebug = (url.searchParams.get('ddd') == 1);
+
+function consolelog(n) {
+    if (isDebug) console.log(n);
+}
+var Common = (function () {
+    var self = {}; // 自身の本体となるObject
+    self.publicFunc = function () { }; // メソッド（public）
+    function localFunc() { } // ローカル関数（private的）
+
+
+    self.baseHeight = 0;
+    self.setCommonParam = function (baseHeight) {
+        self.baseHeight = baseHeight;
+    }
+    self.getDateFormat = function (DateStr) {
+        return DateStr.substr(0, 4) + "/" + DateStr.substr(4, 2) + "/" + DateStr.substr(6, 2) + " " + DateStr.substr(8, 2) + ":" + DateStr.substr(10, 2) + ":" + DateStr.substr(12, 2);
+    }
+
+    self.Sort = function (list, key, _desc) {
+        var ret = (_desc == 0) ? -1 : 1;
+        //            console.log("Sort : " + key + " " + _desc + " " + ret);
+        //        var ret = _desc ? -1 : 1;
+
+        list.sort(function (a, b) {
+            if (Number(a[key]) > Number(b[key])) return -1 * ret;
+            if (Number(a[key]) < Number(b[key])) return 1 * ret;
+            if (a['id'] > b['id']) return -1 * ret;
+            if (a['id'] < b['id']) return 1 * ret;
+        })
+        //        for (var i in list) {
+        //            consolelog(i + " " + list[i].id + " " + list[i].createdAt);
+        //        }
+    }
+
+    self.getThumnailPath = function (num, token) {
+        var val = ('000000000000' + num.toString(16).toLowerCase()).substr(-9);
+        return val.substring(0, 3) + '/' + val.substring(3, 6) + '/' + val.substring(6, 9) + '-' + token + '.png';
+    }
+
+    self.zeroPadding = function (num, length) {
+        return ('0000000000000' + num).slice(-length);
+    }
+
+    self.getEmptyPix = function () {
+        // notes: "++id, store, pixIndexesId, revision, bodySize, sizeW, sizeH, title, thumbnail, upflgs, packedMeta, packedPalettes, packedLayers, *tags, updatedAt, createdAt"
+        return {
+            id: 0,
+            store: 0,
+            pixIndexesId: 0,
+            revision: 0,
+            bodySize: 0,
+            sizeW: 32,
+            sizeH: 32,
+            title: "untitled",
+            thumbnail: "",
+            upflgs: { meta: 1, palette: 1, layers: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1] },
+            packedMeta: 0,
+            packedPalettes: 0,
+            packedLayers: [],
+            // *tags, 
+            updatedAt: 0,
+            createdAt: 0
+        };
+    }
+
+    self.getEmptyMeta = function () {
+        return {
+            revision: 0,
+            title: "untitled",
+            description: "",
+            guideW: 0,
+            guideH: 0,
+            sizeW: 32,
+            sizeH: 32,
+            updatedAt: 0,
+            createdAt: 0,
+            selectedLayerIndex: 0,
+            refLayers: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+            visibleLayers: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+        };
+    }
+
+    self.getStrSum = function (str) {
+        var sum = 0;
+        var len = str.length;
+        for (var i = 0; i < len; i++) {
+            sum += str.charCodeAt(i);
+        }
+        return sum;
+    }
+
+    self.getParams = function () {
+        var url = document.location.href;
+        if (url.match(/#/)) {
+            url = RegExp.leftContext;
+        }
+        if (url.match(/\?/)) {
+            var params = RegExp.rightContext;
+        } else {
+            return new Array();
+        }
+        var tmp = params.split('&amp;');
+        var param = new Array();
+        var tmp2, key, val;
+        for (var i = 0; i < tmp.length; i++) {
+            tmp2 = new Array();
+            key = '';
+            val = '';
+
+            tmp2 = tmp[i].split('=');
+            key = tmp2[0];
+            val = tmp2[1];
+            param[key] = val;
+        }
+        return param;
+    }
+
+
+    self.uploadPix = function (note, forceAll, success) {
+        // console.log(note);
+        //        alert(note.upflgs.meta  +  " " + note.upflgs.palette);
+        var bindataUploadFlags = new Array(12);
+        bindataUploadFlags[0] = note.upflgs.meta;
+        bindataUploadFlags[1] = note.upflgs.palette;
+        //        alert(note.upflgs.meta  +  " " + note.upflgs.palette);
+        // console.log(bindataUploadFlags);
+        for (var i = 0; i < note.upflgs.layers.length; i++) {
+            bindataUploadFlags[i + 2] = note.upflgs.layers[i];
+        }
+        // console.log(bindataUploadFlags);
+        if (forceAll || note.pixIndexesId == 0) {
+            for (var i = 0; i < bindataUploadFlags.length; i++) bindataUploadFlags[i] = 1;
+        }
+        // console.log(note);
+        // console.log("forceAll : " + forceAll);
+        // console.log(bindataUploadFlags);
+        //console.log(bindataUploadFlags);
+
+        // データ構造 cmd(1) | Thumbnail(n) | sizeHeader | data 
+
+        // 全体サイズ計算情報
+        var size = 1                                // cmd(1)
+        size += 4 + 4 + 4;                          // pixIndexesId(4 + 4)  + revision(4)
+        size += 12;                                 // bindataUploadFlags(12) 送信有無格納
+        size += (4 + note.thumbnail.length);    // ThumnailSize(4) +  ThumnailLen
+        size += (4 * 12);                           // (metaSize(4) + paletteSize(4) + layerSize(4) * 10)
+        size += note.packedMeta.length;
+        size += note.packedPalettes.length;
+        for (var i = 0; i < note.packedLayers.length; i++) {
+            size += note.packedLayers[i].length;
+        }
+
+        // バッファに対してデータの書き込みが出来るようにDataViewクラスを初期化
+        var buffer = new ArrayBuffer(size);
+        var dv = new DataView(buffer);
+        var offset = 0;
+
+        // コマンド格納
+        dv.setUint8(offset, 10, true); // cmd:10 buffer保存とする
+        offset += 1;
+
+        // id格納
+        var pixIndexesId = note.pixIndexesId;// 4294967296
+        // var pixIndexesId = 0;// 4294967296
+
+        dv.setUint32(offset, Math.floor(pixIndexesId / 4294967296), true);
+        offset += 4;
+        dv.setUint32(offset, pixIndexesId % 4294967296, true);
+        offset += 4;
+
+        // revision格納
+        dv.setUint32(offset, note.revision, true);
+        offset += 4;
+
+        // 送信有無格納
+        for (var i = 0; i < bindataUploadFlags.length; i++) {
+            dv.setUint8(offset, bindataUploadFlags[i], true);
+            offset += 1;
+        }
+
+        // Thumbnail
+        //        var thumbnailBuffer = note.thumbnail.replace('data:image/png;base64,','');
+        //        thumbnailBuffer = thumbnailBuffer.replace(' ', '+');
+        //        thumbnailBuffer = atob(thumbnailBuffer);
+
+        var thumbnailBuffer = note.thumbnail;
+        if (thumbnailBuffer.indexOf('data:image/png;base64,') >= 0) {
+            thumbnailBuffer = thumbnailBuffer.replace('data:image/png;base64,', '');
+            thumbnailBuffer = thumbnailBuffer.replace(' ', '+');
+            thumbnailBuffer = atob(thumbnailBuffer);
+        }
+
+
+        // Thumbnailサイズ格納
+        dv.setUint32(offset, thumbnailBuffer.length, true);
+        offset += 4;
+
+        // Thumbnailデータ格納
+        for (var i = 0; i < thumbnailBuffer.length; i++) {
+            dv.setUint8(offset, thumbnailBuffer.charCodeAt(i), true);
+            offset += 1;
+        }
+
+        // サイズヘッダー格納
+        var sizeMeta = bindataUploadFlags[0] ? note.packedMeta.length : 0;
+        dv.setUint32(offset, sizeMeta, true);
+        offset += 4;
+
+        var sizePalette = bindataUploadFlags[1] ? note.packedPalettes.length : 0;
+        dv.setUint32(offset, sizePalette, true);
+        offset += 4;
+        // alert(note.palette.length + " " + sizePalette);
+
+        var sizeLayers = new Array(10);
+        for (var i = 0; i < note.packedLayers.length; i++) {
+            sizeLayers[i] = bindataUploadFlags[i + 2] ? note.packedLayers[i].length : 0;
+            dv.setUint32(offset, sizeLayers[i], true);
+            offset += 4;
+        }
+        //alert(sizeMeta);
+        // データ格納
+        for (var i = 0; i < sizeMeta; i++) {
+            dv.setUint8(offset, note.packedMeta[i], true);
+            offset += 1;
+        }
+        for (var i = 0; i < sizePalette; i++) {
+            dv.setUint8(offset, note.packedPalettes[i], true);
+            offset += 1;
+        }
+        for (var i = 0; i < sizeLayers.length; i++) {
+            for (var j = 0; j < sizeLayers[i]; j++) {
+                dv.setUint8(offset, note.packedLayers[i][j], true);
+                offset += 1;
+            }
+        }
+
+        var uint8buffer = new Uint8Array(buffer, 0, offset);
+        // var uint8buffer = new Blob([uint8buffer], {type: "application/octet-binary"})    // これでも問題ないが
+
+        var echeSizeInfoStr = "#uploadPix Size Thumb:" + thumbnailBuffer.length + " Each meta:" + sizeMeta + " palette:" + sizePalette;
+        for (var i in sizeLayers) {
+            echeSizeInfoStr += " layer:" + sizeLayers[i];
+        }
+
+
+
+
+        console.log(echeSizeInfoStr);
+        //console.log("=== Send === " , uint8buffer.byteLength , offset);
+
+        // 終了後戻る直前でアップロードする
+        // var client_token = Kvs.get("client_token");
+        var client_token = "";
+        Http.sendBlob("api/recvbuf.php", client_token, uint8buffer, function (json) {
+            if (success) success(json);
+            // console.log("request : upload : " + json);
+        });
+    }
+
+    self.downloadBinData = function (note, callback) {
+        console.log("# DownloadBinData ");
+
+        // debug
+        var pixIndexesId = note.pixIndexesId ? note.pixIndexesId : 1;
+
+        // http://var.blog.jp/archives/62330155.html
+        // var client_token = Kvs.get("client_token");
+        var client_token = "a";
+        Http.requestBlob("api/", client_token, { cmd: "dlbin", id: pixIndexesId }, function (blob) {
+            var fileReader = new FileReader();
+
+            fileReader.readAsArrayBuffer(blob);
+
+            fileReader.onload = function () {
+                var uint8buffer = new Uint8Array(fileReader.result);
+                var arrayBuffer = uint8buffer.buffer;   // Uint8Array -> ArrayBuffer
+
+
+                var offset = 0;
+                var dv = new DataView(arrayBuffer);
+
+                var sizeMeta = dv.getUint32(offset, true);
+                offset += 4;
+
+                var sizePalette = dv.getUint32(offset, true);
+                offset += 4;
+
+
+                var sizeLayers = new Array(10);
+                console.log("MetaSize sizeMeta : " + sizeMeta + " sizePalette : " + sizePalette);
+
+                for (var i = 0; i < sizeLayers.length; i++) {
+                    sizeLayers[i] = dv.getUint32(offset, true);
+                    offset += 4;
+                    //console.log("layerSize" + i + " "  + sizeLayers[i]);
+                }
+                console.log("sizeLayers : " + sizeLayers);
+
+                // データ取り出し
+                note.packedMeta = new Uint8Array(sizeMeta);
+                for (var i = 0; i < sizeMeta; i++) {
+                    note.packedMeta[i] = dv.getUint8(offset, true);
+                    offset += 1;
+                }
+                note.packedPalettes = new Uint8Array(sizePalette);
+                for (var i = 0; i < sizePalette; i++) {
+                    note.packedPalettes[i] = dv.getUint8(offset, true);
+                    offset += 1;
+                }
+
+                for (var i = 0; i < sizeLayers.length; i++) {
+                    note.packedLayers[i] = new Uint8Array(sizeLayers[i]);
+                    for (var j = 0; j < sizeLayers[i]; j++) {
+                        note.packedLayers[i][j] = dv.getUint8(offset, true);
+                        offset += 1;
+                    }
+                }
+
+                /*
+                
+                                var sizeLayers = new Array(10);
+                                console.log("MetaSize sizeMeta : " + sizeMeta + " sizePalette : " + sizePalette);
+                
+                                for (var i = 0; i < sizeLayers.length; i++) {
+                                    sizeLayers[i] = dv.getUint32(offset, true);
+                                    offset += 4;
+                                    //console.log("layerSize" + i + " "  + sizeLayers[i]);
+                                }
+                                console.log("sizeLayers : " + sizeLayers);
+                
+                                // データ取り出し
+                                note.packedMeta = new Array();
+                                for (var i = 0; i < sizeMeta; i++) {
+                                    note.packedMeta[i] = dv.getUint8(offset, true);
+                                    offset += 1;
+                                }
+                                note.packedPalettes = new Array();
+                                for (var i = 0; i < sizePalette; i++) {
+                                    note.packedPalettes[i] = dv.getUint8(offset, true);
+                                    offset += 1;
+                                }
+                
+                                for (var i = 0; i < sizeLayers.length; i++) {
+                                    note.packedLayers[i] = new Array();
+                                    for (var j = 0; j < sizeLayers[i]; j++) {
+                                        note.packedLayers[i][j] = dv.getUint8(offset, true);
+                                        offset += 1;
+                                    }
+                                }
+                */
+                if (callback) callback(note);
+            }
+        });
+    }
+
+    self.CopyPix = function (n) {
+        return JSON.parse(JSON.stringify(n));
+    }
+
+
+    return self; // これ忘れないこと
+})();
+
+
+
+// StoragePixBaseのラッパー（DBをローカルとクラウドで分けたいため）
+var StoragePix = (function () {
+    var self = {}; // 自身の本体となるObject
+
+    // モバイルだとwhereが使えないみたい
+    self.countLocal = function (success) {
+        StoragePixBase.count(DB_LOCAL, success);
+    }
+    self.countCloud = function (success) {
+        StoragePixBase.count(DB_CLOUD, success);
+    }
+
+
+    self.getRange = function (dbname, offset, limit, success, orderkey, desc) {
+        StoragePixBase.getRange(dbname, offset, limit, success, orderkey, desc);
+    }
+
+    self.getRangeLocal = function (offset, limit, success, orderkey, desc) {
+        StoragePixBase.getRange(DB_LOCAL, offset, limit, success, orderkey, desc);
+    }
+    self.getRangeCloud = function (offset, limit, success, orderkey, desc) {
+        StoragePixBase.getRange(DB_CLOUD, offset, limit, success, orderkey, desc);
+    }
+
+    self.clearUpflags = function (localPix, success) {
+        var database = (localPix.store == 0) ? DB_LOCAL : DB_CLOUD;
+        StoragePixBase.clearUpflags(database, localPix, success);
+    }
+
+    self.saveVer2 = function (localPix, success) {
+        var database = (localPix.store == 0) ? DB_LOCAL : DB_CLOUD;
+        StoragePixBase.saveVer2(database, localPix, success);
+    }
+    self.bulkSave = function (dbname, localPixies, success) {
+        StoragePixBase.bulkSave(dbname, localPixies, success);
+    }
+    self.load = function (dbname, id, success) {
+        StoragePixBase.load(dbname, id, success);
+    }
+    self.delete = function (dbname, id, success) {
+        StoragePixBase.delete(dbname, id, success);
+    }
+    self.clear = function (dbname, success) {
+        StoragePixBase.clear(dbname, success);
+    }
+    /*
+    self.loadFromLocal = function(id, success) {
+         StoragePixBase.load(DB_LOCAL, id, success);
+    }
+    self.loadFromCloud = function(id, success) {
+         StoragePixBase.load(DB_CLOUD, id, success);
+    }
+    self.deleteFromLocal = function(id, success) {
+         StoragePixBase.delete(DB_LOCAL, id, success);
+    }
+    self.deleteFromCloud = function(id, success) {
+         StoragePixBase.delete(DB_CLOUD, id, success);
+    }
+    */
+    return self; // これ忘れないこと
+})();
+
+// localDB(indexedDB dexie.min.js)
+var StoragePixBase = (function () {
+    var self = {}; // 自身の本体となるObject
+
+    // メンバー変数（public）
+    self.price = 0;
+    // ローカル変数（private的）
+    var _dbname = "PixPix";
+    var _db = [];
+
+    // メソッド（public）
+    self.showInfo = function () {
+        alert(getInfo());
+    };
+
+    // ローカル関数（private的）
+    function getInfo() {
+        var info = _name + " is " + self.price + "yen";
+        return info;
+    }
+
+    // ローカル関数（private的）
+    function InitStruct(dbname) {
+        dbname = void 0 === _dbname ? 0 : dbname;
+
+        if (!_db[dbname]) {
+            _db[dbname] = new Dexie(dbname);
+            _db[dbname].version(1).stores({
+                // store 0:Local, 1:Cloud_Private, 2:Cloud_Public, -1:墓場（アカウント変更によるpublic -> cache）
+                notes: "++id, store, pixIndexesId, revision, bodySize, sizeW, sizeH, title, thumbnail, upflgs, packedMeta, packedPalettes, packedLayers, *tags, updatedAt, createdAt"
+            });
+        }
+        return _db[dbname];
+    }
+    self.drop = function (dbname) {
+        dbname = void 0 === _dbname ? 0 : dbname;
+
+        InitStruct(dbname);
+        if (_db[dbname] != null) {
+            _db[dbname].close();
+            _db[dbname] = null;
+        }
+        Dexie.delete(dbname).then(function () {
+            console.log("Database successfully deleted");
+        }).catch(function (err) {
+            console.error("Could not delete database");
+        }).finally(function () {
+            // Do what should be done next...
+        });
+    }
+
+    self.count = function (dbname, success) {
+        var db = InitStruct(dbname);
+
+        // db.notes.clear();
+        // db.notes.where("id").above(0).delete();
+        db.notes.count().then(function (count) {
+            success(count);
+        })
+    }
+
+    // モバイルだとwhereが使えないみたい
+    /*
+    self.countLocal = function(dbname, success) {
+        var db = InitStruct(dbname);
+        db.notes.where('store').equals(0).count().then(function (count) {
+            success(count);
+        })
+    }
+    self.countCloud = function(dbname, success) {
+        var db = InitStruct(dbname);
+        db.notes.where('store').above(0).count().then(function (count) {
+            success(count);
+        })
+    }
+
+    self.getRangeLocal = function(dbname, offset, limit, success) {
+        // kvsなのでwhereとorderByは同時に指定できない　順序が都度変わるようであればoffset,limit使えない
+        var db = InitStruct(dbname);
+        db.notes.where('store').equals(0).offset(offset).limit(limit).toArray(function (notes) {
+            success(notes);
+        });
+    }
+    self.getRangeCloud = function(dbname, offset, limit, success) {
+        var db = InitStruct(dbname);
+        db.notes.where('store').above(0).offset(offset).limit(limit).toArray(function (notes) {
+            success(notes);
+        });
+    }
+    */
+
+
+    self.getRange = function (dbname, offset, limit, success, orderkey, desc) {
+
+
+        // alert("getRangeCloud " + dbname);
+        orderkey = void 0 === orderkey ? "id" : orderkey;
+        desc = void 0 === desc ? 0 : desc;
+        var db = InitStruct(dbname);
+
+        var t = (new Date()).getTime();
+
+        if (desc > 0) {
+            db.notes.orderBy(orderkey).reverse().offset(offset).limit(limit).toArray(function (notes) {
+                success(notes);
+                console.log("StoragePixBase getRange t." + ((new Date()).getTime() - t));
+            });
+        } else {
+            db.notes.orderBy(orderkey).offset(offset).limit(limit).toArray(function (notes) {
+                success(notes);
+                console.log("StoragePixBase getRange t." + ((new Date()).getTime() - t));
+            });
+        }
+    }
+    self.all = function (dbname, success, orderkey, reverse) {
+        orderkey = void 0 === orderkey ? "id" : orderkey;
+        reverse = void 0 === reverse ? 1 : reverse;
+        var db = InitStruct(dbname);
+        if (reverse) {
+            db.notes.orderBy(orderkey).reverse().toArray().then(function (notes) {
+                success(notes);
+            })
+        } else {
+            db.notes.orderBy(orderkey).toArray().then(function (notes) {
+                success(notes);
+            })
+        }
+
+    }
+
+    self.insertWithIdForDebug = function (dbname, localPix, success) {
+        var upflgs = { packedMeta: 0, packedPalettes: 0, packedLayers: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
+        var db = InitStruct(dbname);
+        var length = 0;
+        for (var i = 0; i < localPix.packedLayers.length; i++) {
+            length += localPix.packedLayers[i].length;
+        }
+
+        // notes: "++id, store, pixIndexesId, revision, bodySize, sizeW, sizeH, title, thumbnail, upflgs, packedMeta, packedPalettes, packedLayers, *tags, updatedAt, createdAt"
+        // 
+        // データ挿入
+        localPix.revision++;
+        var data = {
+            id: Number(localPix.id),
+            store: Number(localPix.store),
+            pixIndexesId: localPix.pixIndexesId,
+            revision: Number(localPix.revision),
+            bodySize: Number(localPix.bodySize),
+            sizeW: Number(localPix.sizeW),
+            sizeH: Number(localPix.sizeH),
+            title: localPix.title,
+            thumbnail: localPix.thumbnail,
+            upflgs: localPix.upflgs,
+            packedMeta: localPix.packedMeta,
+            packedPalettes: localPix.packedPalettes,
+            packedLayers: localPix.packedLayers,
+            updatedAt: GetNowTime(),
+            createdAt: GetNowTime(),
+        }
+
+        db.notes.put(data).then(function (id) {
+            if (success) success(id);
+        });
+        console.log("save insert");
+    }
+
+    self.clearUpflags = function (dbname, localPix, success) {
+        var db = InitStruct(dbname);
+
+        if (localPix.id !== 0) {
+            // データ更新
+            db.notes.put({
+                id: localPix.id,
+                upflgs: { packedMeta: 0, packedPalettes: 0, packedLayers: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+            }).then(function (id) {
+                if (success) success(id);
+            });
+            console.log("save clearUpflags");
+        }
+    }
+
+    self.saveVer2 = function (dbname, localPix, success) {
+        var db = InitStruct(dbname);
+        var length = 0;
+
+        var t = (new Date()).getTime();
+
+        // db.notes.orderBy("id").last().then(function (o) {
+        //    console.log(">>>>> orderBy " + " 1 ttt." + ((new Date()).getTime() - t) );     
+        // });
+
+
+        // console.log("==========" + localPix.pixIndexesId);
+        // console.log(localPix);
+        for (var i = 0; i < localPix.packedLayers.length; i++) {
+            length += localPix.packedLayers[i].length;
+        }
+
+        var data = {
+            id: Number(localPix.id),
+            store: Number(localPix.store),
+            pixIndexesId: localPix.pixIndexesId,
+            revision: Number(localPix.revision),
+            bodySize: Number(localPix.bodySize),
+            sizeW: Number(localPix.sizeW),
+            sizeH: Number(localPix.sizeH),
+            title: localPix.title,
+            thumbnail: localPix.thumbnail,
+            upflgs: localPix.upflgs,
+            packedMeta: localPix.packedMeta,
+            packedPalettes: localPix.packedPalettes,
+            packedLayers: localPix.packedLayers,
+            updatedAt: localPix.updatedAt ? localPix.updatedAt : GetNowTime(),
+            createdAt: localPix.createdAt ? localPix.createdAt : GetNowTime(),
+        }
+
+        console.log(data);
+        if (data.id !== 0) {
+            // データ更新
+            data.updatedAt = GetNowTime();
+            db.notes.put(data).then(function (id) {
+                console.log("#StoragePix.saveVer2 update  " + data.id);
+                if (success) success(data);
+            });
+            // alert("#StoragePix.saveVer2 update " + data.id);
+            // console.log("#StoragePix.saveVer2 update");
+        } else {
+
+            db.notes.orderBy("id").last().then(function (o) {
+                console.log(" 1 ttt." + ((new Date()).getTime() - t));
+                if (o) {
+                    data.id = o.id + 1;
+                } else {
+                    data.id = 1;
+                }
+
+                // for safari(autoidにするとエラーになる)     
+
+                // データ挿入
+                //  data.createdAt = data.updatedAt;
+
+                db.notes.put(data).then(function (id) {
+                    if (success) success(data);
+                    // console.log(" 2 ttt." + ((new Date()).getTime() - t) );           
+                });
+                console.log("#StoragePix.saveVer2 insert");
+                // alert("#StoragePix.saveVer2 insert " + data.id);
+            }).catch(function (error) {
+                console.log(error);
+            }).finally(function () {
+            });
+        }
+    }
+
+    // insertが同時に走ると　// for safari(autoidにするとエラーになる) 起因の問題が発生するのでこの関数で一旦対応
+    self.bulkSave = function (dbname, localPixies, success) {
+        var db = InitStruct(dbname);
+
+        var resultlocalPixies = [];
+        db.notes.orderBy("id").last().then(function (o) {
+            var lastId = o ? o.id : 1;
+            for (var i = 0; i < localPixies.length; i++) {
+                var localPix = localPixies[i];
+                var length = 0;
+                for (var j = 0; j < localPix.packedLayers.length; j++) {
+                    length += localPix.packedLayers[j].length;
+                }
+                var data = {
+                    id: Number(localPix.id),
+                    store: Number(localPix.store),
+                    pixIndexesId: localPix.pixIndexesId,
+                    revision: Number(localPix.revision),
+                    bodySize: Number(localPix.bodySize),
+                    sizeW: Number(localPix.sizeW),
+                    sizeH: Number(localPix.sizeH),
+                    title: localPix.title,
+                    thumbnail: localPix.thumbnail,
+                    upflgs: localPix.upflgs,
+                    packedMeta: localPix.packedMeta,
+                    packedPalettes: localPix.packedPalettes,
+                    packedLayers: localPix.packedLayers,
+                    updatedAt: localPix.updatedAt ? localPix.updatedAt : GetNowTime(),
+                    createdAt: localPix.createdAt ? localPix.createdAt : GetNowTime(),
+                }
+
+                if (data.id !== 0) {
+                    console.log("#StoragePix.bulkSave update  " + data.id);
+                    db.notes.put(data);
+                } else {
+                    // データ挿入
+                    lastId++;
+                    data.id = lastId;
+                    db.notes.put(data);
+                    console.log("#StoragePix.bulkSave insert");
+                }
+                resultlocalPixies.push(data);
+            }
+            if (success) success(resultlocalPixies);
+        });
+    }
+
+    self.load = function (dbname, id, success) {
+        var db = InitStruct(dbname);
+        db.notes.get(id).then(function (note) {
+            if (success) success(note);
+        });
+    }
+    self.delete = function (dbname, id, success) {
+        var db = InitStruct(dbname);
+        db.notes.delete(id).then(function () {
+            if (success) success();
+        })
+    }
+    self.clear = function (dbname, success) {
+        var db = InitStruct(dbname);
+        db.notes.clear().then(function () {
+            if (success) success();
+        })
+    }
+
+    return self; // これ忘れないこと
+})();
+
+// localDB(indexedDB dexie.min.js)
+var Kvs = (function () {
+    var self = {}; // 自身の本体となるObject
+    /*
+        self.getStorage = function() {
+     //       return sessionStorage;
+            return localStorage;
+        };
+        // メソッド（public）
+        self.set = function(key, value) {
+            var storage = self.getStorage();
+            storage.setItem(key, value);
+        };
+        self.get = function(key) {
+            var storage = self.getStorage();
+            return storage.getItem(key);
+        };
+        self.remove = function(key) {
+            var storage = self.getStorage();
+            return storage.removeItem(key);
+        };
+    */
+    // メソッド（public）
+    self.set = function (key, value) {
+        var storage = localStorage;
+        storage.setItem(key, value);
+    };
+    self.get = function (key) {
+        var storage = localStorage;
+        return storage.getItem(key);
+    };
+    self.remove = function (key) {
+        var storage = localStorage;
+        return storage.removeItem(key);
+    };
+    return self; // これ忘れないこと
+})();
+
+
+var MessageDialog = (function () {
+    var TotalHeight = void 0 === TotalHeight ? 9.6 : TotalHeight;
+
+    var PH = 3;
+    var top = (TotalHeight - PH) / 2;
+
+    var self = {}; // 自身の本体となるObject
+    self.public = 0; // メンバー変数（public）
+    var _local = 0; // ローカル変数（private的）
+    self.publicFunc = function () { }; // メソッド（public）
+    function localFunc() { } // ローカル関数（private的）
+
+    var FadeBg, Base, MessageCaption, CloseBtn, _parentView;
+    self.open = function (parentView, text, YesNo, funcYes, funcNo) {
+        _parentView = parentView;
+        FadeBg = _c.createElement2({ rc: [0, 0, 6.4, 19.8], event: true, display: false, bgc: "rgba(0,0,0,0.5)", op: 0, zi: 9 }, parentView);
+        Base = _c.createElement2({ rc: [1.2, top, 4, 2.8], event: true, display: false, br: 0.1, bgc: "rgba(240,240,240,1)", op: 0, zi: 10 }, parentView);
+        MessageCaption = _c.createElement2({ rc: [0.4, 0.3, 3, 0.5], text: text, event: false, lh: 3 / 8, autofs: 0.8, css: "Caption Left" }, Base);
+        var clicked = 0;
+        if (YesNo) {
+            NoBtn = _c.createElement2({ rc: [0.5, 2.0, 1.2, 0.5], text: "No", autofs: 0.8, css: "textBtn", bgc: "rgba(0,0,64,0.2)" }, Base, function () {
+                if (clicked) return; clicked = 1;
+                _c.fadeOut(FadeBg, 0.21, function () {
+                    _parentView.removeChild(FadeBg);
+                    if (funcNo) funcNo();
+                });
+                _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+            });
+            YesBtn = _c.createElement2({ rc: [2.3, 2.0, 1.2, 0.5], text: "Yes", autofs: 0.8, css: "textBtn", bgc: "rgba(0,0,64,0.2)" }, Base, function () {
+                if (clicked) return; clicked = 1;
+                _c.fadeOut(FadeBg, 0.21, function () {
+                    _parentView.removeChild(FadeBg);
+                    if (funcYes) funcYes();
+                });
+                _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+
+            });
+        } else {
+            CloseBtn = _c.createElement2({ rc: [1.1, 2.0, 1.6, 0.5], text: "OK", autofs: 0.8, css: "textBtn", bgc: "rgba(0,0,64,0.2)" }, Base, function () {
+                if (clicked) return; clicked = 1;
+                _c.fadeOut(FadeBg, 0.21, function () {
+                    _parentView.removeChild(FadeBg);
+                    if (funcYes) funcYes();
+                });
+                _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+                funcYes = funcNo = null;
+            });
+        }
+        _c.fadeIn(FadeBg, 0.2);
+        _c.fadeIn(Base, 0.2);
+    };
+    self.end = function () {
+        CloseBtn = _c.createElement2({ rc: [0.75, 1.9, 2, 0.5], text: "OK", css: "textBtn", bgc: "rgba(0,0,64,0.2)" }, Base, function () {
+            _c.fadeOut(FadeBg, 0.2, function () { _parentView.removeChild(FadeBg); });
+            _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+        });
+    };
+    self.close = function () {
+        _c.fadeOut(FadeBg, 0.2, function () { _parentView.removeChild(FadeBg); });
+        _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+        //if (funcYes) funcYes();
+        //funcYes = funcNo = null;
+    };
+
+    self.updateCaption = function (text) {
+        _c.setHtml(MessageCaption, text);
+    };
+
+    return self; // これ忘れないこと
+})();
+
+
+var MessageDialogUploadGallery = (function () {
+
+
+    var self = {}; // 自身の本体となるObject
+    self.public = 0; // メンバー変数（public）
+    var _local = 0; // ローカル変数（private的）
+    self.publicFunc = function () { }; // メソッド（public）
+    function localFunc() { } // ローカル関数（private的）
+
+    var FadeBg, Base, MessageCaption, CloseBtn, _parentView;
+    self.open = function (parentView, isViewTop, imagePngSrc, func) {
+        _parentView = parentView;
+
+        var UIBaseRatio = 1;	// スマホなら1 PCやタブレットなら小さく
+        var vaticalRatio = 4 / 3;
+        var hwRatio = _c.getClientHeight() / _c.getClientWidth();
+        var TotalWidth = 6.42, TotalHeight = TotalWidth * hwRatio;
+        var PopupUIBaseH, TotalHeight, PopupUIBaseW = 0, fadeMarginX = 0;
+
+        if (isViewTop) {
+            var IsTablet = (_c.getClientHeight() / _c.getClientWidth() < 4.4 / 3);
+            var viewRatio = IsTablet ? 4 / 3 : 13.5 / 9;
+
+            if (viewRatio > hwRatio) {
+                TotalWidth = hwRatio / viewRatio * 6.4;
+                TotalWidth = 6.41;
+                TotalHeight = 8.6;
+            } else {
+                TotalWidth = 6.41;
+                TotalHeight = TotalHeight;
+            }
+
+            PopupUIBaseW = 6;
+            PopupUIBaseH = 8.0;
+
+        } else {
+            if (TotalWidth * vaticalRatio > TotalHeight) {
+                PopupUIBaseH = TotalHeight * UIBaseRatio;
+                PopupUIBaseW = PopupUIBaseH / vaticalRatio;
+            } else {
+                PopupUIBaseW = TotalWidth * UIBaseRatio;
+                PopupUIBaseH = TotalWidth * vaticalRatio;
+            }
+        }
+
+        //   var PopupUIBaseH = TotalHeight * UIBaseRatio;
+        var PH = PopupUIBaseH * 1;
+        var PW = PopupUIBaseW * 0.9;
+        var PMarginX = (TotalWidth - PW) / 2;
+        var PMarginY = (TotalHeight - PH) / 2;
+
+        var UIBaseSize = PopupUIBaseH * 0.06;
+        var PopupUIBaseIconSize = UIBaseSize * 0.8;
+
+        FadeBg = _c.createElement2({ rc: [fadeMarginX, 0, TotalWidth, TotalHeight], event: true, display: false, bgc: "rgba(0,0,0,0.5)", op: 0, zi: 9 }, parentView);
+        Base = _c.createElement2({ rc: [PMarginX, PMarginY, PW, PH], event: true, display: false, br: 0.1, bgc: "rgba(240,240,240,1)", op: 0, zi: 10 }, parentView);
+        // Base = _c.createElement2({ rc: [PMarginX, PMarginY, PW, PH], event: true, display: false, br: 0.1, bgc: "rgba(240,240,240,1)", op: 0, zi: 10 }, parentView);
+
+        //  imagePngSrc
+        _c.createElement2({ rc: [0, UIBaseSize * 0.5, PW, UIBaseSize], text: "ギャラリーに投稿", event: false, lh: 3 / 8, autofs: 1, css: "Caption Left" }, Base);
+
+        var IMG_W = PW * 0.5;
+        var img = _c.createElement2({
+            rc: [
+                (PW - IMG_W) / 2,
+                PH * 0.11,
+                IMG_W,
+                IMG_W], event: 0, type: "img", css: "imgElem"
+        }, Base);
+        img.src = imagePngSrc;
+
+        var TEXT_CONTENT_W = PW * 0.8;
+        var TEXT_CONTENT_L = (PW - TEXT_CONTENT_W) / 2;
+
+        //        var linkText = "公開したい作品は <a href='../../wall'>Pixnote Gallery</a> ";
+        var linkText = "公開したい作品は <a href='../../wall'>Pixnote Gallery</a> ";
+        var text = "Pixnote Gallery に投稿すると、誰でも閲覧可能になります";
+        var MessageCaption = _c.createElement2({
+            rc: [TEXT_CONTENT_L, PH * 0.47, TEXT_CONTENT_W, 0.5], text: text, event: false,
+            lh: UIBaseSize * 0.7, autofs: UIBaseSize * 1.3, tal: "left", css: "Caption Left", event: 1, bgc: "rgba(240,140,240,0)"
+        }, Base);
+
+        var warningText = "<center><注意事項><br /></center>※投稿時に表示されるアクセスキーは忘れずにメモしておきましょう<br />※投稿が増えた場合は古い順に削除されます<br />※不適切な投稿は削除されることがあります<br />※今後、機能や仕様が変更されることがあります";
+        var WarningText = _c.createElement2({
+            rc: [TEXT_CONTENT_L, PH * 0.6, TEXT_CONTENT_W, 0.5], text: warningText, event: false,
+            lh: UIBaseSize * 0.7, autofs: UIBaseSize * 1.3, tal: "left", css: "Caption Left", event: 1, bgc: "rgba(240,140,240,0)"
+        }, Base);
+
+        var clicked = 0;
+
+        //        var noBtnL = 
+        var marginBtn = UIBaseSize * 2;
+        NoBtn = _c.createElement2({ rc: [marginBtn, PH * 0.9, UIBaseSize * 3, UIBaseSize], text: "キャンセル", autofs: 0.6, css: "textBtn", bgc: "rgba(0,0,64,0.2)" }, Base, function () {
+            if (clicked) return; clicked = 1;
+            _c.fadeOut(FadeBg, 0.21, function () {
+                _parentView.removeChild(FadeBg);
+
+            });
+            _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+        });
+
+        var yesBtnL = PW - UIBaseSize * 3 - marginBtn;
+        YesBtn = _c.createElement2({ rc: [yesBtnL, PH * 0.9, UIBaseSize * 3, UIBaseSize], text: "投稿する", autofs: 0.6, css: "textBtn", bgc: "rgba(0,0,64,0.2)" }, Base, function () {
+            if (clicked) return; clicked = 1;
+            _c.fadeOut(FadeBg, 0.21, function () {
+                _parentView.removeChild(FadeBg);
+                if (func) func(imagePngSrc);
+            });
+            _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+
+        });
+        _c.fadeIn(FadeBg, 0.2);
+        _c.fadeIn(Base, 0.2);
+    };
+    self.end = function () {
+        CloseBtn = _c.createElement2({ rc: [0.75, 1.9, 2, 0.5], text: "OK", css: "textBtn", bgc: "rgba(0,0,64,0.2)" }, Base, function () {
+            _c.fadeOut(FadeBg, 0.2, function () { _parentView.removeChild(FadeBg); });
+            _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+        });
+    };
+    self.close = function () {
+        _c.fadeOut(FadeBg, 0.2, function () { _parentView.removeChild(FadeBg); });
+        _c.fadeOut(Base, 0.2, function () { _parentView.removeChild(Base); });
+        //if (funcYes) funcYes();
+        //funcYes = funcNo = null;
+    };
+
+    self.updateCaption = function (text) {
+        _c.setHtml(MessageCaption, text);
+    };
+
+    return self; // これ忘れないこと
+})();
+
+
+var Loading = (function () {
+
+    var self = {}; // 自身の本体となるObject
+    self.public = 0; // メンバー変数（public）
+    var _local = 0; // ローカル変数（private的）
+    self.publicFunc = function () { }; // メソッド（public）
+    function localFunc() { } // ローカル関数（private的）
+    var FadeBg, Base, Blackout, _parentView, elemCaption, elemText, tapCount = 0, windowOpenCound = 0;
+
+    self.open = function (parentView, caption, str, func) {
+        // console.log("Loading open " + windowOpenCound);
+        windowOpenCound++;
+
+        // alert("aa  " + caption);
+        var th = Common.baseHeight;
+        var width = 1.5;
+        var height = 1.7;
+        var top = (th - height) / 2;
+        var left = (6.4 - width) / 2;
+
+        if (_parentView != null) {
+            if (caption.length > 0) self.updateCaption(str);
+            self.updateText(str);
+            if (func) func();
+            // alert("updateText  " + str);
+            return;
+        }
+        _parentView = parentView;
+
+        caption = caption ? caption : "Loading";
+
+        FadeBg = _c.createElement2({ rc: [0, 0, 6.4, th], event: true, display: false, bgc: "rgba(0,0,0,0.4)", op: 0.1, zi: 100 }, parentView, function () {
+            if (tapCount++ > 3) {
+                self.close();
+            }
+        });
+        Base = _c.createElement2({ rc: [left, top, width, height], display: true, br: 0.1, bgc: "rgba(0,0,0,0.7)", op: 0, zi: 101 }, parentView);
+        //      Base =_c.createElement2({rc:[left, top, width, height], display:true, bgc:"rgba(230,230,230,0)", op:0, zi:101}, parentView);
+        Blackout = _c.createElement2({ rc: [0, 0, 6.4, Common.baseHeight], event: true, display: false, bgc: "rgba(0,0,0,1)", op: 0, zi: 105 }, FadeBg);
+
+        _c.createElement2({ rc: [0, -0.6, 0.4, 0.4], id: "loading", lh: 3 / 8, autofs: 0.9, zi: 102 }, Base);
+        elemCaption = _c.createElement2({ rc: [0, 0.95, width, 0.3], text: '', color: "rgba(230,230,230,1)", lh: 3 / 8, autofs: 0.9, zi: 102 }, Base);
+        elemText = _c.createElement2({ rc: [0, 1.25, width, 0.3], text: '', color: "rgba(230,230,230,1)", lh: 3 / 8, autofs: 0.9, zi: 103 }, Base);
+
+        self.updateCaption(caption);
+        self.updateText(str);
+
+        _c.fadeIn(FadeBg, 0.2);
+        _c.fadeIn(Base, 0.2, func);
+        // if (func) func();
+    };
+
+    self.close = function (func) {
+        if (_parentView && Base && FadeBg) {
+            windowOpenCound--;
+            if (windowOpenCound <= 0) {
+                _c.fadeOut(Base, 0.2, function () { if (_parentView) _parentView.removeChild(Base); });
+                _c.fadeOut(FadeBg, 0.3, function () { if (_parentView) _parentView.removeChild(FadeBg); if (func) func() });
+                _parentView = null;
+                windowOpenCound = 0;
+            }
+            //   console.log("Loading close " + windowOpenCound);
+        } else {
+            console.log("Loading close fail ", _parentView, Base, FadeBg);
+        }
+    };
+    self.closeHref = function (func) {
+        console.log("Loading close " + windowOpenCound);
+        if (_parentView && Base && FadeBg) {
+            windowOpenCound--;
+            if (windowOpenCound <= 0) {
+                _c.fadeIn(Blackout, 0.2, function () {
+                    _parentView = null;
+                    windowOpenCound = 0;
+                    if (func) func();
+                });
+                //  _c.fadeIn(Base, 1, function(){if (_parentView) _parentView.removeChild(Base);});
+            }
+        } else {
+            console.log("Loading close fail ", _parentView, Base, FadeBg);
+        }
+    };
+    self.updateCaption = function (str) {
+        _c.setHtml(elemCaption, str);
+    };
+    self.updateText = function (str) {
+        _c.setHtml(elemText, str);
+    };
+
+    return self; // これ忘れないこと
+})();
+
+
+// https://qiita.com/sirone/items/412b2a171dccb11e1bb6
+var Http = (function () {
+    var self = {}; // 自身の本体となるObject
+    self.publicFunc = function () { }; // メソッド（public）
+    function localFunc() { } // ローカル関数（private的）
+
+
+    /*
+       self.requestJson = function(path, client_token, objectKeys, successCallback, errorCallback) {
+            var xhr = new XMLHttpRequest();
+    
+            // ハンドラの登録.
+            xhr.onreadystatechange = function() {
+                switch ( xhr.readyState ) {
+                    case 0:
+                        // 未初期化状態.
+                        console.log( 'uninitialized!' );
+                        break;
+                    case 1: // データ送信中.
+                        console.log( 'loading...' );
+                        break;
+                    case 2: // 応答待ち.
+                        console.log( 'loaded.' );
+                        break;
+                    case 3: // データ受信中.
+                        console.log( 'interactive... '+xhr.responseText.length+' bytes.' );
+                        break;
+                    case 4: // データ受信完了.
+                        if( xhr.status == 200 || xhr.status == 304 ) {
+                            var data = xhr.responseText; // responseXML もあり
+                            console.log( 'COMPLETE! :'+data );
+                        } else {
+                            console.log( 'Failed. HttpStatus: '+xhr.statusText );
+                        }
+                        break;
+                }
+            };
+            xhr.open( 'POST', path, false );
+            // POST 送信の場合は Content-Type は固定.
+            xhr.setRequestHeader( 'Content-Type', 'application/x-www-form-urlencoded' );
+            // 
+            xhr.send( 'hoge=piyo&moge=fuga' );
+            xhr.abort(); // 再利用する際にも abort() しないと再利用できないらしい.
+       };
+    */
+
+    // blobを送信し結果はjsonで受け取る
+    self.sendBlob = function (path, client_token, buffer, successCallback, errorCallback) {
+        const headers = {
+            'Accept': 'application/json',
+            'Content-Type': 'application/octet-stream;',
+            'Authorization': 'Bearer:' + client_token
+        };
+        fetch(path, { method: "POST", mode: 'cors', headers: headers, body: buffer }).then(function (response) {
+            return response.json();
+        }).then(function (json) {
+            // textに文字列で結果が渡される
+            if (successCallback) {
+                successCallback(json);
+            }
+        }).catch(function (error) {
+            /// MessageDialog.open("Sever Error " + error, 0, function(){ location.href = backUrl; });
+            console.log('There has been a problem with your fetch operation: Network response was not ok ' + error);
+            if (errorCallback) {
+                errorCallback(error);
+            }
+        });
+    };
+
+    self.requestJson = function (path, client_token, obj, successCallback, errorCallback) {
+        // https://qiita.com/tomoyukilabs/items/9b464c53450acc0b9574
+        // https://qiita.com/legokichi/items/801e88462eb5c84af97d
+
+        // const body = Object.keys(objectKeys).map((key)=>key+"="+encodeURIComponent(objectKeys[key])).join("&");
+        const body = JSON.stringify(obj);
+        //  alert(body);
+        const headers = {
+            'Accept': 'application/json',
+            'Content-Type': 'application/json; charset=utf-8',
+            // 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+            'Authorization': 'Bearer:' + client_token
+        };
+        fetch(path, { method: "POST", mode: 'cors', headers: headers, body: body }).then(function (response) {
+            // console.log(response.status); // 多分200
+            // console.log(response.headers.get('Content-Encoding')); // "gzip"とか
+            return response.json();
+        }).then(function (json) {
+            // textに文字列で結果が渡される
+            if (successCallback) {
+                successCallback(json);
+            }
+            // console.log(json);
+            // console.log("*********************");
+            // console.log(json[10]['id']);
+        }).catch(function (error) {
+            console.log('There has been a problem with your fetch operation: Network response was not ok ' + error);
+            if (errorCallback) {
+                errorCallback(error);
+            }
+        });
+    };
+
+
+
+
+    self.requestText = function (path, successCallback, errorCallback) {
+        fetch(path).then(function (response) {
+            return response.text();
+        }).then(function (text) {
+            if (successCallback) {
+                successCallback(text);
+            }
+        }).catch(function (error) {
+            console.log('There has been a problem with your fetch operation: Network response was not ok ' + error);
+            if (errorCallback) {
+                errorCallback(error);
+            }
+        });
+    };
+
+    self.requestBlob = function (path, client_token, obj, successCallback, errorCallback) {
+        /*
+            fetch(path).then(function(response) {
+                return response.blob();
+            }).then(function(blob) {
+                if (successCallback) {
+                    successCallback(blob);
+                }
+            }).catch(function(error) {
+                console.log('There has been a problem with your fetch operation: Network response was not ok ' + error);
+                if (errorCallback) {
+                    errorCallback(error);
+                }
+            });
+        */
+        // https://qiita.com/tomoyukilabs/items/9b464c53450acc0b9574
+        // https://qiita.com/legokichi/items/801e88462eb5c84af97d
+
+        // const body = Object.keys(objectKeys).map((key)=>key+"="+encodeURIComponent(objectKeys[key])).join("&");
+        const body = JSON.stringify(obj);
+        //  alert(body);
+        const headers = {
+            //      'Accept': 'application/octet-stream',
+            //   'Content-Type':'application/octet-stream;',
+            //    'Content-Type':'application/json; charset=utf-8',
+            // 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8',
+            'Accept': 'application/json',
+            'Content-Type': 'application/json; charset=utf-8',
+            'Authorization': 'Bearer:' + client_token
+        };
+        fetch(path, { method: "POST", mode: 'cors', headers: headers, body: body }).then(function (response) {
+            return response.blob();
+        }).then(function (blob) {
+            // textに文字列で結果が渡される
+            console.log(blob);
+            if (successCallback) {
+                successCallback(blob);
+            }
+        }).catch(function (error) {
+            console.log('There has been a problem with your fetch operation: Network response was not ok ' + error);
+            if (errorCallback) {
+                errorCallback(error);
+            }
+        });
+    };
+    self.requestArrayBuffer = function (path, successCallback, errorCallback) {
+        fetch(path).then(function (response) {
+            return response.arrayBuffer();
+        }).then(function (arrayBuffer) {
+            if (successCallback) {
+                successCallback(arrayBuffer);
+            }
+        }).catch(function (error) {
+            console.log('There has been a problem with your fetch operation: Network response was not ok ' + error);
+            if (errorCallback) {
+                errorCallback(error);
+            }
+        });
+    };
+    return self; // これ忘れないこと
+})();
+
+/*
+Http.requestJson("dbtest.php", function(json) {
+    console.log("*********************");
+    console.log(json[10]['name']);
+    MessageDialog.open(document.body, json[2]['name'] + " " + json[2]['client_token'], true);    
+});
+*/
+
+
+
+
+
+
+
+
+
+
+
+

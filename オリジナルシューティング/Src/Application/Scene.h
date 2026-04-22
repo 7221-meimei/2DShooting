@@ -3,15 +3,6 @@
 class Scene
 {
 private:
-	
-	// シーン遷移管理
-	enum SceneType
-	{
-		Title,		// タイトル
-		Game,		// ゲーム画面
-		Die,		// 死亡画面
-		Clear		// クリア画面
-	};
 
 	// テクスチャ ・・・ 画像データ
 	KdTexture charaTex;
@@ -19,6 +10,11 @@ private:
 	KdTexture enemyTex;
 	KdTexture bulletTex;
 	KdTexture expTex;
+	KdTexture clearTex;
+	KdTexture startTex;
+	KdTexture overTex;
+	KdTexture enterTex;
+
 	//プレイヤー(自機)の変数
 	Math::Matrix charaMat;//行列...座標・回転・拡縮の管理
 	float playerX;        //自機のX座標
@@ -31,6 +27,12 @@ private:
 	Math::Matrix backMat2;
 	float backY;
 
+	//ロゴ
+	Math::Matrix clearMat;
+	Math::Matrix startMat;
+	Math::Matrix overMat;
+	Math::Matrix enterMat;
+
 	//弾
 	static const int bulletNum = 30;
 	Math::Matrix bulletMat[bulletNum];
@@ -39,7 +41,7 @@ private:
 	int bulletFlg[bulletNum];
 
 	//敵
-	static const int enemyNum = 10;
+	static const int enemyNum = 30;
 	Math::Matrix enemyMat[enemyNum];
 	float enemyX[enemyNum];
 	float enemyY[enemyNum];
@@ -67,6 +69,9 @@ private:
 
 	//スコア
 	int score;
+
+	//自機のHP
+	int playerHP;
 
 public:
 
